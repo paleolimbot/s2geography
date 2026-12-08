@@ -276,6 +276,20 @@ TEST(LatLngRectBounderTest, UpdateRectContainsInputDegrees) {
   EXPECT_TRUE(bounder.Finish().is_full());
 }
 
+TEST(LatLngRectBounderTest, UpdateRectPolarClosure) {
+  LatLngRectBounder bounder;
+  bounder.UpdateRect(0, 89, 0, 90);
+  auto north_bounds = bounder.Finish();
+  EXPECT_TRUE(north_bounds.lng().is_full());
+  EXPECT_TRUE(north_bounds.Contains(S2LatLng::FromDegrees(90, 90)));
+
+  bounder.Clear();
+  bounder.UpdateRect(0, -90, 0, -89);
+  auto south_bounds = bounder.Finish();
+  EXPECT_TRUE(south_bounds.lng().is_full());
+  EXPECT_TRUE(south_bounds.Contains(S2LatLng::FromDegrees(-90, 90)));
+}
+
 TEST(Coverings, SedonaUdfCellIdFromPointArray) {
   struct SedonaCScalarKernel kernel;
   s2geography::sedona_udf::CellIdFromPointKernel(&kernel);

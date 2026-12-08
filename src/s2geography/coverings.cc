@@ -117,7 +117,7 @@ void LatLngRectBounder::UpdateRect(double x_lo, double y_lo, double x_hi,
   // Outward rounding can close the gap in a nearly full wrapped interval.
   S1Interval lng = x_lo > x_hi && lng_lo <= lng_hi ? S1Interval::Full()
                                                    : S1Interval(lng_lo, lng_hi);
-  bounds_ = bounds_.Union(S2LatLngRect(lat, lng));
+  bounds_ = bounds_.Union(S2LatLngRect(lat, lng).PolarClosure());
 }
 
 void LatLngRectBounder::Update(const GeoArrowGeography& value) {
