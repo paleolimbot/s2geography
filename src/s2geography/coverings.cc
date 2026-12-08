@@ -139,14 +139,17 @@ S2LatLngRect LatLngRectBounder::BoundPoints(const GeoArrowGeography& value) {
     return S2LatLngRect::Empty();
   }
 
-  S2LatLngRect bounds = S2LatLngRect::Empty();
+  S1Interval xs;
+  R1Interval ys;
   value.points()->geom().VisitNativeVertices(
       [&](const internal::GeoArrowVertex& v) {
-        bounds.AddPoint(S2LatLng::FromDegrees(v.lat, v.lng).Normalized());
+        S2LatLng ll = S2LatLng::FromDegrees(v.lat, v.lng).Normalized();
+        xs.AddPoint(ll.lng().radians());
+        ys.AddPoint(ll.lat().radians());
         return true;
       });
 
-  return bounds;
+  return S2LatLngRect(ys, xs);
 }
 
 void LatLngRectBounder::ExpandByDistance(double distance_meters) {
