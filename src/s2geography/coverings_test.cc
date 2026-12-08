@@ -5,6 +5,7 @@
 #include <s2/s2earth.h>
 #include <s2/s2latlng.h>
 
+#include <cmath>
 #include <limits>
 #include <optional>
 #include <string>
@@ -52,14 +53,17 @@ TEST_P(LatLngRectBounderTest, Bounds) {
     EXPECT_FALSE(bounds.is_empty())
         << "Expected non-empty bounds for " << p.wkt;
 
-    EXPECT_DOUBLE_EQ(bounds.lng_lo().degrees(), *p.xmin)
-        << "xmin mismatch for " << p.wkt;
-    EXPECT_DOUBLE_EQ(bounds.lat_lo().degrees(), *p.ymin)
-        << "ymin mismatch for " << p.wkt;
-    EXPECT_DOUBLE_EQ(bounds.lng_hi().degrees(), *p.xmax)
-        << "xmax mismatch for " << p.wkt;
-    EXPECT_DOUBLE_EQ(bounds.lat_hi().degrees(), *p.ymax)
-        << "ymax mismatch for " << p.wkt;
+    // Pruning requires containment in degrees, even for a one-ULP difference.
+    EXPECT_LE(bounds.lng_lo().degrees(), *p.xmin);
+    EXPECT_LE(bounds.lat_lo().degrees(), *p.ymin);
+    EXPECT_GE(bounds.lng_hi().degrees(), *p.xmax);
+    EXPECT_GE(bounds.lat_hi().degrees(), *p.ymax);
+
+    // Also check tightness, including the extrema between vertices of an edge.
+    EXPECT_NEAR(bounds.lng_lo().degrees(), *p.xmin, 1e-12);
+    EXPECT_NEAR(bounds.lat_lo().degrees(), *p.ymin, 1e-12);
+    EXPECT_NEAR(bounds.lng_hi().degrees(), *p.xmax, 1e-12);
+    EXPECT_NEAR(bounds.lat_hi().degrees(), *p.ymax, 1e-12);
   }
 }
 
@@ -75,28 +79,35 @@ INSTANTIATE_TEST_SUITE_P(
         LatLngRectBounderParam{"polygon_empty", "POLYGON EMPTY", std::nullopt,
                                std::nullopt, std::nullopt, std::nullopt},
 
-        // Points (note: longitude is expanded by 2*DBL_EPSILON radians for
-        // rounding error)
-        LatLngRectBounderParam{"point_origin", "POINT (0 0)",
-                               -2.5444437451708134e-14, 0.0,
-                               2.5444437451708134e-14, 0.0},
-        LatLngRectBounderParam{
-            "multipoint_spanning", "MULTIPOINT ((-10 -20), (30 40))",
-            -10.000000000000025, -20.0, 30.000000000000025, 40.0},
+        // Points
+        LatLngRectBounderParam{"point_origin", "POINT (0 0)", 0, 0, 0, 0},
+        LatLngRectBounderParam{"point_antimeridian", "POINT (180 3)", 180, 3,
+                               -180, 3},
+        LatLngRectBounderParam{"point_north_pole", "POINT (0 90)", -180, 90,
+                               180, 90},
+        LatLngRectBounderParam{"multipoint_spanning",
+                               "MULTIPOINT ((-10 -20), (30 40))", -10, -20, 30,
+                               40},
         LatLngRectBounderParam{"multipoint_antimeridian",
                                "MULTIPOINT ((170 10), (-170 11))", 170.0, 10.0,
                                -170.0, 11.0},
 
+        // 3 rounds up and 30 rounds down on a degree/radian round trip.
+        LatLngRectBounderParam{"multipoint_rounding",
+                               "MULTIPOINT ((3 3), (30 30))", 3, 3, 30, 30},
+        LatLngRectBounderParam{"linestring_rounding", "LINESTRING (3 3, 30 30)",
+                               3, 3, 30, 30},
+        LatLngRectBounderParam{"polygon_rounding",
+                               "POLYGON ((3 3, 30 3, 30 30, 3 3))", 3, 3, 30,
+                               30},
+
         // LineStrings
-        LatLngRectBounderParam{
-            "linestring_horizontal_equator", "LINESTRING (0 0, 10 0)", 0.0,
-            -4.1493099444912135e-14, 10.0, 4.1493099444912135e-14},
+        LatLngRectBounderParam{"linestring_horizontal_equator",
+                               "LINESTRING (0 0, 10 0)", 0.0, 0.0, 10.0, 0.0},
         LatLngRectBounderParam{"linestring_vertical", "LINESTRING (0 0, 0 10)",
-                               0.0, -2.5444437451708134e-14, 0.0,
-                               10.000000000000025},
+                               0.0, 0.0, 0.0, 10.0},
         LatLngRectBounderParam{"linestring_diagonal", "LINESTRING (0 1, 10 11)",
-                               0.0, 0.99999999999997458, 10.0,
-                               11.000000000000025},
+                               0.0, 1.0, 10.0, 11.0},
         LatLngRectBounderParam{"linestring_north_pole",
                                "LINESTRING (90 80, -90 80)", -180.0, 80.0,
                                180.0, 90.0},
@@ -104,17 +115,16 @@ INSTANTIATE_TEST_SUITE_P(
                                "LINESTRING (90 -80, -90 -80)", -180.0, -90.0,
                                180.0, -80.0},
         LatLngRectBounderParam{"linestring_antimeridian",
-                               "LINESTRING (170 10, -170 10)", 170.0,
-                               9.9999999999999787, -170.0, 10.151081711048198},
+                               "LINESTRING (170 10, -170 10)", 170.0, 10.0,
+                               -170.0, 10.151081711048134},
         LatLngRectBounderParam{
             "multilinestring_antimeridian",
             "MULTILINESTRING ((160 10, 170 10), (-170 10, -160 10))", 160.0,
-            9.9999999999999787, -160.0, 10.037423045910776},
+            10.0, -160.0, 10.037423045910712},
 
         // Polygons
         LatLngRectBounderParam{"triangle", "POLYGON ((0 0, 10 0, 5 10, 0 0))",
-                               0.0, -4.1493099444912135e-14, 10.0,
-                               10.000000000000025},
+                               0.0, 0.0, 10.0, 10.0},
         LatLngRectBounderParam{"triangle_north_pole",
                                "POLYGON ((0 80, 120 80, -120 80, 0 80))",
                                -180.0, 80.0, 180.0, 90.0},
@@ -127,7 +137,7 @@ INSTANTIATE_TEST_SUITE_P(
             "geometrycollection",
             "GEOMETRYCOLLECTION (POINT (50 50), LINESTRING (0 0, 10 0), "
             "POLYGON ((0 0, 10 0, 5 10, 0 0)))",
-            0.0, -4.1493099444912135e-14, 50.000000000000028, 50.0}
+            0.0, 0.0, 50.0, 50.0}
 
         ));
 
@@ -186,9 +196,9 @@ TEST(LatLngRectBounderTest, AccumulatesBounds) {
   S2LatLngRect bounds = bounder.Finish();
 
   EXPECT_DOUBLE_EQ(bounds.lng_lo().degrees(), -2.5444437451708134e-14);
-  EXPECT_DOUBLE_EQ(bounds.lat_lo().degrees(), 0.0);
+  EXPECT_DOUBLE_EQ(bounds.lat_lo().degrees(), -2.5444437451708134e-14);
   EXPECT_DOUBLE_EQ(bounds.lng_hi().degrees(), 10.000000000000025);
-  EXPECT_DOUBLE_EQ(bounds.lat_hi().degrees(), 20.0);
+  EXPECT_DOUBLE_EQ(bounds.lat_hi().degrees(), 20.000000000000025);
 }
 
 // Test that ExpandByDistance expands bounds for a point
@@ -249,6 +259,35 @@ TEST(LatLngRectBounderTest, UpdateRect) {
   EXPECT_DOUBLE_EQ(bounds.lat_lo().degrees(), -20.0);
   EXPECT_DOUBLE_EQ(bounds.lng_hi().degrees(), 30.0);
   EXPECT_DOUBLE_EQ(bounds.lat_hi().degrees(), 40.0);
+}
+
+TEST(LatLngRectBounderTest, UpdateRectContainsInputDegrees) {
+  LatLngRectBounder bounder;
+  bounder.UpdateRect(3, -30, 30, -3);
+  auto bounds = bounder.Finish();
+  EXPECT_LE(bounds.lng_lo().degrees(), 3.0);
+  EXPECT_LE(bounds.lat_lo().degrees(), -30.0);
+  EXPECT_GE(bounds.lng_hi().degrees(), 30.0);
+  EXPECT_GE(bounds.lat_hi().degrees(), -3.0);
+
+  // The two endpoints of this almost-global interval map to the same radian.
+  bounder.Clear();
+  bounder.UpdateRect(30, -90, std::nextafter(30.0, 0.0), 90);
+  EXPECT_TRUE(bounder.Finish().is_full());
+}
+
+TEST(LatLngRectBounderTest, UpdateRectPolarClosure) {
+  LatLngRectBounder bounder;
+  bounder.UpdateRect(0, 89, 0, 90);
+  auto north_bounds = bounder.Finish();
+  EXPECT_TRUE(north_bounds.lng().is_full());
+  EXPECT_TRUE(north_bounds.Contains(S2LatLng::FromDegrees(90, 90)));
+
+  bounder.Clear();
+  bounder.UpdateRect(0, -90, 0, -89);
+  auto south_bounds = bounder.Finish();
+  EXPECT_TRUE(south_bounds.lng().is_full());
+  EXPECT_TRUE(south_bounds.Contains(S2LatLng::FromDegrees(-90, 90)));
 }
 
 TEST(Coverings, SedonaUdfCellIdFromPointArray) {
@@ -499,14 +538,16 @@ TEST(Coverings, SedonaUdfBoundingBox) {
       {-2.5444437451708134e-14, -10.000000000000025, 0.0, 0.0}));
   // Child 1: ymin
   ASSERT_NO_FATAL_FAILURE(TestResultArrow(
-      out_array->children[1], NANOARROW_TYPE_DOUBLE, {0.0, -20.0, 0.0, 0.0}));
+      out_array->children[1], NANOARROW_TYPE_DOUBLE,
+      {-2.5444437451708134e-14, -20.000000000000025, 0.0, 0.0}));
   // Child 2: xmax
   ASSERT_NO_FATAL_FAILURE(
       TestResultArrow(out_array->children[2], NANOARROW_TYPE_DOUBLE,
                       {2.5444437451708134e-14, 30.000000000000025, 0.0, 0.0}));
   // Child 3: ymax
-  ASSERT_NO_FATAL_FAILURE(TestResultArrow(
-      out_array->children[3], NANOARROW_TYPE_DOUBLE, {0.0, 40.0, 0.0, 0.0}));
+  ASSERT_NO_FATAL_FAILURE(
+      TestResultArrow(out_array->children[3], NANOARROW_TYPE_DOUBLE,
+                      {2.5444437451708134e-14, 40.000000000000025, 0.0, 0.0}));
 
   impl.release(&impl);
   kernel.release(&kernel);

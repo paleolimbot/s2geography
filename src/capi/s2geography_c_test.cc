@@ -274,7 +274,7 @@ TEST(S2GeographyC, RectBounderBound) {
   struct S2GeogError* err = nullptr;
   ASSERT_EQ(S2GeogErrorCreate(&err), S2GEOGRAPHY_OK);
 
-  const char* wkt = "POINT (10 20)";
+  const char* wkt = "POINT (30 3)";
   ASSERT_EQ(S2GeogFactoryInitFromWkt(factory, wkt, strlen(wkt), geog, err),
             S2GEOGRAPHY_OK);
 
@@ -292,10 +292,10 @@ TEST(S2GeographyC, RectBounderBound) {
 
   struct S2GeogVertex lo, hi;
   EXPECT_EQ(S2GeogRectBounderFinish(bounder, &lo, &hi, err), S2GEOGRAPHY_OK);
-  EXPECT_LE(lo.v[0], 10);
-  EXPECT_GE(hi.v[0], 10);
-  EXPECT_LE(lo.v[1], 20);
-  EXPECT_GE(hi.v[1], 20);
+  EXPECT_LE(lo.v[0], 30);
+  EXPECT_GE(hi.v[0], 30);
+  EXPECT_LE(lo.v[1], 3);
+  EXPECT_GE(hi.v[1], 3);
 
   // If we clear, the bounder should be empty again
   S2GeogRectBounderClear(bounder);
@@ -306,10 +306,10 @@ TEST(S2GeographyC, RectBounderBound) {
   S2GeogRectBounderExpandByDistance(bounder, 1000.0);  // 1km
   EXPECT_EQ(S2GeogRectBounderFinish(bounder, &lo, &hi, err), S2GEOGRAPHY_OK);
   // After expanding by 1km (~0.009 degrees at equator), bounds should be larger
-  EXPECT_LT(lo.v[0], 10 - 0.008);
-  EXPECT_GT(hi.v[0], 10 + 0.008);
-  EXPECT_LT(lo.v[1], 20 - 0.008);
-  EXPECT_GT(hi.v[1], 20 + 0.008);
+  EXPECT_LT(lo.v[0], 30 - 0.008);
+  EXPECT_GT(hi.v[0], 30 + 0.008);
+  EXPECT_LT(lo.v[1], 3 - 0.008);
+  EXPECT_GT(hi.v[1], 3 + 0.008);
 
   // Test ExpandByDistanceWithRadius with half Earth's radius
   // This should result in twice the angular expansion
@@ -320,10 +320,10 @@ TEST(S2GeographyC, RectBounderBound) {
                                               half_earth_radius);
   EXPECT_EQ(S2GeogRectBounderFinish(bounder, &lo, &hi, err), S2GEOGRAPHY_OK);
   // With half the radius, bounds should expand more
-  EXPECT_LT(lo.v[0], 10 - 0.016);
-  EXPECT_GT(hi.v[0], 10 + 0.016);
-  EXPECT_LT(lo.v[1], 20 - 0.016);
-  EXPECT_GT(hi.v[1], 20 + 0.016);
+  EXPECT_LT(lo.v[0], 30 - 0.016);
+  EXPECT_GT(hi.v[0], 30 + 0.016);
+  EXPECT_LT(lo.v[1], 3 - 0.016);
+  EXPECT_GT(hi.v[1], 3 + 0.016);
 
   // Test UpdateRect
   S2GeogRectBounderClear(bounder);

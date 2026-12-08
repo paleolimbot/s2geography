@@ -9,7 +9,9 @@
 #include <s2/s2shape_index_buffered_region.h>
 #include <s2/s2shapeutil_contains_brute_force.h>
 
+#include <algorithm>
 #include <cfloat>
+#include <cmath>
 #include <limits>
 
 #include "s2geography/accessors-geog.h"
@@ -93,11 +95,29 @@ void LatLngRectBounder::Clear() { bounds_ = S2LatLngRect::Empty(); }
 
 S2LatLngRect LatLngRectBounder::Finish() const { return bounds_; }
 
+// Choose a radian endpoint whose conversion back to degrees contains the
+// supplied lower bound. Negating the input and result gives an upper bound.
+static double LowerBoundRadians(double degrees) {
+  S1Angle angle = S1Angle::Degrees(degrees);
+  if (angle.degrees() > degrees) {
+    return std::nextafter(angle.radians(),
+                          -std::numeric_limits<double>::infinity());
+  }
+  return angle.radians();
+}
+
 void LatLngRectBounder::UpdateRect(double x_lo, double y_lo, double x_hi,
                                    double y_hi) {
-  S2LatLng lo = S2LatLng::FromDegrees(y_lo, x_lo).Normalized();
-  S2LatLng hi = S2LatLng::FromDegrees(y_hi, x_hi).Normalized();
-  bounds_ = bounds_.Union(S2LatLngRect(lo, hi));
+  x_lo = std::remainder(x_lo, 360.0);
+  x_hi = std::remainder(x_hi, 360.0);
+  R1Interval lat(LowerBoundRadians(std::clamp(y_lo, -90.0, 90.0)),
+                 -LowerBoundRadians(-std::clamp(y_hi, -90.0, 90.0)));
+  double lng_lo = LowerBoundRadians(x_lo);
+  double lng_hi = -LowerBoundRadians(-x_hi);
+  // Outward rounding can close the gap in a nearly full wrapped interval.
+  S1Interval lng = x_lo > x_hi && lng_lo <= lng_hi ? S1Interval::Full()
+                                                   : S1Interval(lng_lo, lng_hi);
+  bounds_ = bounds_.Union(S2LatLngRect(lat, lng).PolarClosure());
 }
 
 void LatLngRectBounder::Update(const GeoArrowGeography& value) {
@@ -105,8 +125,13 @@ void LatLngRectBounder::Update(const GeoArrowGeography& value) {
     return;
   }
 
-  bounds_ = bounds_.Union(
-      BoundPoints(value).Union(BoundLines(value)).Union(BoundLoops(value)));
+  auto rect =
+      BoundPoints(value).Union(BoundLines(value)).Union(BoundLoops(value));
+  // S2LatLngRectBounder::GetBound() pads latitude for spherical edges.
+  // The degree/radian round trip needs a margin on both axes.
+  // Two epsilons are one radian ULP at pi, the largest endpoint magnitude.
+  const auto margin = S2LatLng::FromRadians(2 * DBL_EPSILON, 2 * DBL_EPSILON);
+  bounds_ = bounds_.Union(rect.Expanded(margin).PolarClosure());
 }
 
 S2LatLngRect LatLngRectBounder::BoundPoints(const GeoArrowGeography& value) {
@@ -124,13 +149,7 @@ S2LatLngRect LatLngRectBounder::BoundPoints(const GeoArrowGeography& value) {
         return true;
       });
 
-  // Expand for error in rounding for xs. This is the expansion that takes
-  // place during the S2LatLngRectBounder's GetBound().
-  xs = xs.Expanded(2 * DBL_EPSILON);
-
-  S2LatLng lo(S1Angle::Radians(ys.lo()), S1Angle::Radians(xs.lo()));
-  S2LatLng hi(S1Angle::Radians(ys.hi()), S1Angle::Radians(xs.hi()));
-  return S2LatLngRect(lo, hi);
+  return S2LatLngRect(ys, xs);
 }
 
 void LatLngRectBounder::ExpandByDistance(double distance_meters) {
