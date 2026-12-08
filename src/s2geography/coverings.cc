@@ -127,8 +127,8 @@ void LatLngRectBounder::Update(const GeoArrowGeography& value) {
 
   auto rect =
       BoundPoints(value).Union(BoundLines(value)).Union(BoundLoops(value));
-  // S2 bounds spherical edges in radians. Account separately for converting
-  // native degree coordinates to radians and the result back to degrees.
+  // S2LatLngRectBounder::GetBound() pads latitude for spherical edges.
+  // The degree/radian round trip needs a margin on both axes.
   // Two epsilons are one radian ULP at pi, the largest endpoint magnitude.
   const auto margin = S2LatLng::FromRadians(2 * DBL_EPSILON, 2 * DBL_EPSILON);
   bounds_ = bounds_.Union(rect.Expanded(margin).PolarClosure());
@@ -139,17 +139,14 @@ S2LatLngRect LatLngRectBounder::BoundPoints(const GeoArrowGeography& value) {
     return S2LatLngRect::Empty();
   }
 
-  S1Interval xs;
-  R1Interval ys;
+  S2LatLngRect bounds = S2LatLngRect::Empty();
   value.points()->geom().VisitNativeVertices(
       [&](const internal::GeoArrowVertex& v) {
-        S2LatLng ll = S2LatLng::FromDegrees(v.lat, v.lng).Normalized();
-        xs.AddPoint(ll.lng().radians());
-        ys.AddPoint(ll.lat().radians());
+        bounds.AddPoint(S2LatLng::FromDegrees(v.lat, v.lng).Normalized());
         return true;
       });
 
-  return S2LatLngRect(ys, xs);
+  return bounds;
 }
 
 void LatLngRectBounder::ExpandByDistance(double distance_meters) {
