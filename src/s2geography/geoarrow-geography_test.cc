@@ -5,6 +5,7 @@
 #include <vector>
 
 #include "geoarrow/geoarrow.hpp"
+#include "s2/s2cell_union.h"
 #include "s2geography/geography.h"
 #include "s2geography/sedona_udf/sedona_udf_test_internal.h"
 #include "s2geography/wkt-reader.h"
@@ -1398,6 +1399,28 @@ TEST_F(GeoArrowGeographyTest, MultiPoint) {
   EXPECT_EQ(shape->num_edges(), 3);
 
   EXPECT_EQ(geog.ResolveGlobalEdgeId(0), std::make_pair(0, 0));
+}
+
+TEST_F(GeoArrowGeographyTest, MultiPointCoveringNormalized) {
+  auto geog = MakeGeography(
+      "MULTIPOINT ((110 0), (100 0), (90 0), (80 0), (70 0), (60 0), "
+      "(50 0), (40 0), (30 0), (20 0), (10 0), (0 0), (110 0))");
+  const auto covering = geog.Covering();
+  ASSERT_EQ(covering, S2CellUnion(covering).cell_ids());
+  EXPECT_EQ(covering.size(), 12);
+
+  // Every input point must intersect the covering, regardless of input order.
+  std::vector<S2CellId> intersection;
+  for (int lng = 0; lng <= 110; lng += 10) {
+    const std::vector<S2CellId> point_covering{
+        S2CellId(S2LatLng::FromDegrees(0, lng).ToPoint())};
+    S2CellUnion::GetIntersection(covering, point_covering, &intersection);
+    EXPECT_EQ(intersection, point_covering);
+    S2CellUnion::GetIntersection(point_covering, covering, &intersection);
+    EXPECT_EQ(intersection, point_covering);
+  }
+
+  EXPECT_EQ(geog.Covering(), covering);
 }
 
 TEST_F(GeoArrowGeographyTest, PointNativeEdge) {

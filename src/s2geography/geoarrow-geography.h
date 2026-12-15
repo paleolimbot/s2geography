@@ -312,10 +312,10 @@ class GeoArrowGeography {
 
   /// \brief A collection of cells that completely cover this geography
   ///
-  /// This may be used with S2CellUnion utilities to check potential
-  /// containment. This is lazily computed and may incur building an index. For
-  /// Small point or multipoint geographies this will not incur the cost of
-  /// building an index.
+  /// The returned cells are normalized and may be used directly with
+  /// S2CellUnion utilities to check potential containment. This is lazily
+  /// computed and may incur building an index. For small point or multipoint
+  /// geographies this will not incur the cost of building an index.
   const std::vector<S2CellId>& Covering() const;
 
   /// \brief Return a S2ShapeIndex representation of this geography
