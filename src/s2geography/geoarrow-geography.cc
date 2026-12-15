@@ -1,6 +1,7 @@
 
 #include "s2geography/geoarrow-geography.h"
 
+#include <s2/s2cell_union.h>
 #include <s2/s2edge_crosser.h>
 #include <s2/s2edge_distances.h>
 #include <s2/s2loop_measures.h>
@@ -866,6 +867,7 @@ void GeoArrowGeography::InitIndex() const {
             covering_.push_back(S2CellId(v));
             return true;
           });
+          S2CellUnion::Normalize(&covering_);
           break;
         }
         [[fallthrough]];
