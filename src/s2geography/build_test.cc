@@ -402,6 +402,13 @@ TEST_P(IntersectionTest, SedonaUdf) {
 INSTANTIATE_TEST_SUITE_P(
     Build, IntersectionTest,
     ::testing::Values(
+        // A collapsed ring must not merge nearby points elsewhere.
+        BinaryOpParam{"meridian_unrelated_points",
+                      "GEOMETRYCOLLECTION (POINT (1 1), POINT (2 2), "
+                      "POLYGON ((0 0, 0 3, 0 2.5, 0 1.5, 0 0)))",
+                      "MULTIPOINT ((1.00000000000001 1), (2 2))",
+                      "POINT (2 2)"},
+
         // Null inputs
         BinaryOpParam{"null_a", std::nullopt, "POINT (0 0)", std::nullopt},
         BinaryOpParam{"null_b", "POINT (0 0)", std::nullopt, std::nullopt},
