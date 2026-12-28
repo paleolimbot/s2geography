@@ -18,18 +18,20 @@ TEST(Tessellate, SedonaUdfTessellateToGeogArray) {
       ARROW_TYPE_WKB));
 
   nanoarrow::UniqueArray out_array;
-  // Use a very large tolerance (1e9 meters) so no tessellation occurs
+  // No vertices need to be added to this square at a tolerance of 100 m.
+  const std::string square =
+      "POLYGON ((0.7 0.7, 0.9 0.7, 0.9 0.9, 0.7 0.9, 0.7 0.7))";
   ASSERT_NO_FATAL_FAILURE(TestExecuteKernel(
       &impl, {ARROW_TYPE_WKB_PLANAR, NANOARROW_TYPE_DOUBLE},
-      {{"POINT (0 1)", "LINESTRING (0 1, 1 2)", std::nullopt}},
-      {{1e9, 1e9, 1e9}}, out_array.get()));
+      {{"POINT (0 1)", "LINESTRING (0 1, 1 2)", square, std::nullopt}},
+      {{1e9, 1e9, 100, 1e9}}, out_array.get()));
   impl.release(&impl);
   kernel.release(&kernel);
 
-  // With large tolerance, output should match input (just converted to
-  // geography)
+  // Rounding to the default six decimal places would hide an open ring.
   ASSERT_NO_FATAL_FAILURE(TestResultGeography(
-      out_array.get(), {"POINT (0 1)", "LINESTRING (0 1, 1 2)", std::nullopt}));
+      out_array.get(),
+      {"POINT (0 1)", "LINESTRING (0 1, 1 2)", square, std::nullopt}, 16));
 }
 
 TEST(Tessellate, SedonaUdfTessellateToGeomArray) {
@@ -188,6 +190,12 @@ INSTANTIATE_TEST_SUITE_P(
             "linestring_zm_large_tol",
             "LINESTRING ZM (0 1 10 20, 1 2 30 40, 2 1 50 60)", 1e9,
             "LINESTRING ZM (0 1 10 20, 1 2 30 40, 2 1 50 60)"},
+        TessellateToGeogParam{
+            "wrapped_ring", "POLYGON ((181 1, 182 1, 182 2, 181 2, 181 1))",
+            100, "POLYGON ((-179 1, -178 1, -178 2, -179 2, -179 1))"},
+        TessellateToGeogParam{"coincident_endpoints_zm",
+                              "LINESTRING ZM (1 2 3 4, 1 2 5 6)", 100,
+                              "LINESTRING ZM (1 2 3 4, 1 2 5 6)"},
 
         // Polygons without tessellation (large tolerance)
         TessellateToGeogParam{"polygon_large_tol",
