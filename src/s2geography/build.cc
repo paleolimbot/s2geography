@@ -13,6 +13,7 @@
 #include <s2/s2lax_polygon_shape.h>
 #include <s2/s2lax_polyline_shape.h>
 #include <s2/s2loop.h>
+#include <s2/s2point_vector_shape.h>
 
 #include <algorithm>
 #include <cctype>
@@ -1012,15 +1013,17 @@ class GeoArrowPolylinesLayer : public S2Builder::Layer {
   using EdgeId = Graph::EdgeId;
   using InputEdgeId = Graph::InputEdgeId;
 
-  GeoArrowPolylinesLayer(OutputGeometry* output,
-                         EdgeTracker* edge_tracker = nullptr)
-      : edge_tracker_(edge_tracker), output_(output) {}
+  GeoArrowPolylinesLayer(
+      OutputGeometry* output, EdgeTracker* edge_tracker = nullptr,
+      S2Builder::EdgeType edge_type = S2Builder::EdgeType::DIRECTED)
+      : edge_tracker_(edge_tracker), output_(output), edge_type_(edge_type) {}
 
   GraphOptions graph_options() const override {
-    return GraphOptions(S2Builder::EdgeType::DIRECTED,
-                        GraphOptions::DegenerateEdges::DISCARD,
+    return GraphOptions(edge_type_, GraphOptions::DegenerateEdges::DISCARD,
                         GraphOptions::DuplicateEdges::MERGE,
-                        GraphOptions::SiblingPairs::DISCARD);
+                        edge_type_ == S2Builder::EdgeType::UNDIRECTED
+                            ? GraphOptions::SiblingPairs::KEEP
+                            : GraphOptions::SiblingPairs::DISCARD);
   }
 
   void Build(const Graph& g, S2Error* error) override {
@@ -1052,6 +1055,7 @@ class GeoArrowPolylinesLayer : public S2Builder::Layer {
  private:
   EdgeTracker* edge_tracker_;
   OutputGeometry* output_;
+  S2Builder::EdgeType edge_type_;
 };
 
 /// \brief Output layer that collects polygon edge collections in the graph
@@ -1239,11 +1243,21 @@ namespace {
 // at existing latitudes so that retraced segments become exact sibling pairs.
 using MeridianVertices = std::map<double, std::map<double, S2Point>>;
 
+S2Point OverlayPoint(const internal::GeoArrowVertex& v) {
+  if (std::abs(v.lat) == 90) return S2Point(0, 0, v.lat > 0 ? 1 : -1);
+  return internal::LngLatToPoint(internal::MeridianLongitude(v.lng), v.lat);
+}
+
 void CollectMeridianRings(const GeoArrowGeography& input,
                           MeridianVertices* meridians) {
   input.polygons()->geom().VisitChains([&](GeoArrowChain ring) {
-    if (ring.IsMeridianRing()) {
-      meridians->try_emplace(ring.native_vertex(0).lng);
+    if (auto lng = ring.RingMeridian()) {
+      auto [it, inserted] = meridians->try_emplace(*lng);
+      if (inserted) {
+        // Either pole can be the endpoint of a ring on this meridian.
+        it->second.emplace(-90, S2Point(0, 0, -1));
+        it->second.emplace(90, S2Point(0, 0, 1));
+      }
     }
     return true;
   });
@@ -1252,9 +1266,9 @@ void CollectMeridianRings(const GeoArrowGeography& input,
 void CollectMeridianVertices(const GeoArrowGeography& input,
                              MeridianVertices* meridians) {
   auto collect = [&](const internal::GeoArrowVertex& vertex) {
-    auto it = meridians->find(vertex.lng);
+    auto it = meridians->find(internal::MeridianLongitude(vertex.lng));
     if (it != meridians->end()) {
-      it->second.emplace(vertex.lat, vertex.ToPoint());
+      it->second.emplace(vertex.lat, OverlayPoint(vertex));
     }
     return true;
   };
@@ -1266,9 +1280,13 @@ void CollectMeridianVertices(const GeoArrowGeography& input,
 void SplitMeridianEdges(GeoArrowChain chain, const MeridianVertices& meridians,
                         std::vector<S2Point>* vertices) {
   chain.VisitNativeEdges([&](const internal::GeoArrowEdge& edge) {
-    vertices->push_back(edge.v0.ToPoint());
-    auto it = meridians.find(edge.v0.lng);
-    if (it == meridians.end() || edge.v0.lng != edge.v1.lng) {
+    vertices->push_back(OverlayPoint(edge.v0));
+    double lng0 = internal::MeridianLongitude(edge.v0.lng);
+    double lng1 = internal::MeridianLongitude(edge.v1.lng);
+    if (std::abs(edge.v0.lat) == 90) lng0 = lng1;
+    if (std::abs(edge.v1.lat) == 90) lng1 = lng0;
+    auto it = meridians.find(lng0);
+    if (it == meridians.end() || lng0 != lng1) {
       return true;
     }
 
@@ -1291,13 +1309,19 @@ void AddOverlayShapes(const GeoArrowGeography& input,
                       const MeridianVertices& meridians,
                       MutableS2ShapeIndex* index) {
   if (!input.points()->is_empty()) {
-    index->Add(std::make_unique<S2ShapeWrapper>(input.points()));
+    std::vector<S2Point> points;
+    input.points()->geom().VisitNativeVertices(
+        [&](const internal::GeoArrowVertex& v) {
+          points.push_back(OverlayPoint(v));
+          return true;
+        });
+    index->Add(std::make_unique<S2PointVectorShape>(std::move(points)));
   }
   input.lines()->geom().VisitChains([&](GeoArrowChain line) {
     if (line.size() > 0) {
       std::vector<S2Point> vertices;
       SplitMeridianEdges(line, meridians, &vertices);
-      vertices.push_back(line.vertex(line.size() - 1));
+      vertices.push_back(OverlayPoint(line.native_vertex(line.size() - 1)));
       index->Add(std::make_unique<S2LaxPolylineShape>(vertices));
     }
     return true;
@@ -1306,11 +1330,11 @@ void AddOverlayShapes(const GeoArrowGeography& input,
   std::vector<S2LaxPolygonShape::Loop> loops;
   std::vector<S2Point> scratch;
   input.polygons()->geom().VisitLoops(&scratch, [&](GeoArrowLoop ring) {
-    if (ring.IsMeridianRing()) {
+    if (auto lng = ring.RingMeridian()) {
       // A collapsed shell traces the interval between its extremes twice.
       // A collapsed hole removes nothing from a closed polygon.
       if (!ring.is_hole()) {
-        const auto& latitudes = meridians.at(ring.native_vertex(0).lng);
+        const auto& latitudes = meridians.at(*lng);
         double lo = ring.native_vertex(0).lat;
         double hi = lo;
         ring.VisitNativeVertices([&](const internal::GeoArrowVertex& v) {
@@ -1341,15 +1365,17 @@ void AddOverlayShapes(const GeoArrowGeography& input,
 
 /// \brief Run an S2BooleanOperation with the standard 3-layer closed-set
 /// output (points, polylines, polygons).
-void BuildOverlay(S2BooleanOperation::OpType op_type,
-                  const S2ShapeIndex& index0, const S2ShapeIndex& index1,
-                  const S2BooleanOperation::Options& options,
-                  OutputGeometry* output) {
+void BuildOverlay(
+    S2BooleanOperation::OpType op_type, const S2ShapeIndex& index0,
+    const S2ShapeIndex& index1, const S2BooleanOperation::Options& options,
+    OutputGeometry* output,
+    S2Builder::EdgeType line_edge_type = S2Builder::EdgeType::DIRECTED) {
   // Note: we can't share op between iterations of the loop if we use
   // the closed set normalizer, which is not designed for this.
   s2builderutil::LayerVector layers(3);
   layers[0] = absl::make_unique<GeoArrowPointVectorLayer>(output);
-  layers[1] = absl::make_unique<GeoArrowPolylinesLayer>(output);
+  layers[1] = absl::make_unique<GeoArrowPolylinesLayer>(output, nullptr,
+                                                        line_edge_type);
   layers[2] = absl::make_unique<GeoArrowPolygonLayer>(output);
 
   S2BooleanOperation op(
@@ -1458,15 +1484,6 @@ struct IntersectionOperationExec {
     output_.Clear();
     intersection_.clear();
 
-    // If there is no potential intersection between the two coverings,
-    // the result is empty.
-    S2CellUnion::GetIntersection(value0.Covering(), value1.Covering(),
-                                 &intersection_);
-    if (intersection_.empty()) {
-      out->AppendEmpty(OutputEmptyGeometryType(value0, value1));
-      return;
-    }
-
     MeridianVertices meridians;
     CollectMeridianRings(value0, &meridians);
     CollectMeridianRings(value1, &meridians);
@@ -1478,9 +1495,20 @@ struct IntersectionOperationExec {
       MutableS2ShapeIndex index1;
       AddOverlayShapes(value0, meridians, &index0);
       AddOverlayShapes(value1, meridians, &index1);
+      // A shared line can be traversed in opposite directions. Merge its
+      // two copies as an undirected edge so the output retains it once.
       BuildOverlay(S2BooleanOperation::OpType::INTERSECTION, index0, index1,
-                   options_, &output_);
+                   options_, &output_, S2Builder::EdgeType::UNDIRECTED);
     } else {
+      // If there is no potential intersection between the two coverings,
+      // the result is empty.
+      S2CellUnion::GetIntersection(value0.Covering(), value1.Covering(),
+                                   &intersection_);
+      if (intersection_.empty()) {
+        out->AppendEmpty(OutputEmptyGeometryType(value0, value1));
+        return;
+      }
+
       BuildOverlay(S2BooleanOperation::OpType::INTERSECTION,
                    value0.ShapeIndex(), value1.ShapeIndex(), options_,
                    &output_);

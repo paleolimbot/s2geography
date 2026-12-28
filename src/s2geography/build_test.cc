@@ -402,6 +402,31 @@ TEST_P(IntersectionTest, SedonaUdf) {
 INSTANTIATE_TEST_SUITE_P(
     Build, IntersectionTest,
     ::testing::Values(
+        BinaryOpParam{"antimeridian", "POLYGON ((180 0, 180 3, 180 2, 180 0))",
+                      "LINESTRING (-180 1, -180 4)",
+                      "LINESTRING (180 1, 180 2, 180 3)"},
+        BinaryOpParam{"antimeridian_swapped", "LINESTRING (-180 1, -180 4)",
+                      "POLYGON ((180 0, 180 3, 180 2, 180 0))",
+                      "LINESTRING (180 1, 180 2, 180 3)"},
+        BinaryOpParam{"pole_endpoint", "POLYGON ((0 80, 0 86, 0 88, 0 80))",
+                      "LINESTRING (0 82, 134 90)",
+                      "LINESTRING (0 82, 0 86, 0 88)"},
+        BinaryOpParam{"pole_endpoint_swapped", "LINESTRING (0 82, 134 90)",
+                      "POLYGON ((0 80, 0 86, 0 88, 0 80))",
+                      "LINESTRING (0 82, 0 86, 0 88)"},
+        BinaryOpParam{"pole_first", "POLYGON ((134 90, 0 80, 0 88, 134 90))",
+                      "LINESTRING (-41 90, 0 82)",
+                      "LINESTRING (0 82, 0 88, 0 90)"},
+        BinaryOpParam{"pole_first_swapped", "LINESTRING (-41 90, 0 82)",
+                      "POLYGON ((134 90, 0 80, 0 88, 134 90))",
+                      "LINESTRING (0 90, 0 88, 0 82)"},
+        BinaryOpParam{"mixed_antimeridian",
+                      "POLYGON ((-180 0, 180 3, -180 2, -180 0))",
+                      "POINT (-180 1)", "POINT (180 1)"},
+        BinaryOpParam{"mixed_antimeridian_swapped", "POINT (-180 1)",
+                      "POLYGON ((-180 0, 180 3, -180 2, -180 0))",
+                      "POINT (180 1)"},
+
         // A collapsed ring must not merge nearby points elsewhere.
         BinaryOpParam{"meridian_unrelated_points",
                       "GEOMETRYCOLLECTION (POINT (1 1), POINT (2 2), "
@@ -553,6 +578,10 @@ TEST_P(DifferenceTest, SedonaUdf) {
 INSTANTIATE_TEST_SUITE_P(
     Build, DifferenceTest,
     ::testing::Values(
+        BinaryOpParam{"distant_point_meridian_reverse", "POINT (100 40)",
+                      "POLYGON ((23 0, 23 3, 23 2, 23 0))", "POINT (100 40)"},
+        BinaryOpParam{"distant_point_meridian_forward", "POINT (100 40)",
+                      "POLYGON ((23 0, 23 2, 23 3, 23 0))", "POINT (100 40)"},
         // Null inputs
         BinaryOpParam{"null_a", std::nullopt, "POINT (0 0)", std::nullopt},
         BinaryOpParam{"null_b", "POINT (0 0)", std::nullopt, std::nullopt},
