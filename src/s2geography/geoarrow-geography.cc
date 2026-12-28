@@ -353,6 +353,12 @@ void GeoArrowLaxPolygonShape::NormalizeOrientation() {
     // a quarter and three quarters of the sphere. Trust the curvature outside
     // that band and consult the signed area only within it, where the ring is
     // either unusually large or invalid.
+    // A ring that retraces a meridian has no winding to normalize. S2's
+    // signed area calculation can abort when both area and curvature are zero.
+    if (GeoArrowChain(&node).IsMeridianRing()) {
+      continue;
+    }
+
     double curvature = loop.GetCurvature();
     bool is_ccw;
     if (curvature >= M_PI) {

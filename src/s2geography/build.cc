@@ -1236,18 +1236,8 @@ namespace {
 // Test the source coordinates: converting a meridian to Cartesian points
 // can put vertices on either side of the exact great circle.
 bool HasMeridianRing(const GeoArrowGeography& geography) {
-  return !geography.polygons()->geom().VisitChains([](GeoArrowChain ring) {
-    if (ring.size() < 4) {
-      return true;
-    }
-
-    double longitude = ring.native_vertex(0).lng;
-    return !ring.VisitNativeVertices(
-        1, ring.size() - 1,
-        [longitude](const internal::GeoArrowVertex& vertex) {
-          return vertex.lng == longitude;
-        });
-  });
+  return !geography.polygons()->geom().VisitChains(
+      [](GeoArrowChain ring) { return !ring.IsMeridianRing(); });
 }
 
 void AddSnappedOverlayLayers(S2Builder* builder, const GeoArrowGeography& input,

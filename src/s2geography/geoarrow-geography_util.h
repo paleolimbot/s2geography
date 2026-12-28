@@ -498,6 +498,19 @@ class GeoArrowChain {
     return v;
   }
 
+  /// \brief Whether all vertices of a polygon ring have the same longitude
+  bool IsMeridianRing() const {
+    if (size() < 4) {
+      return false;
+    }
+
+    double longitude = native_vertex(0).lng;
+    return VisitNativeVertices(
+        1, size() - 1, [longitude](const internal::GeoArrowVertex& vertex) {
+          return vertex.lng == longitude;
+        });
+  }
+
   /// \brief Copy a single pair of native vertices out of this sequence
   internal::GeoArrowEdge native_edge(int64_t i) const {
     internal::GeoArrowEdge e{};
