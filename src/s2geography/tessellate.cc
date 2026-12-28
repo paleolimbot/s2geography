@@ -170,12 +170,23 @@ struct TessellateGeogExec {
     out->FeatureEnd();
   }
 
+  internal::GeoArrowVertex UnprojectVertex(internal::GeoArrowVertex v) const {
+    // Plate carree uses degrees. Keep source coordinates exact so that shared
+    // endpoints (including the ends of a polygon ring) agree after
+    // tessellation.
+    if (std::abs(v.lat) <= 90) {
+      v.lng = std::remainder(v.lng, 360.0);
+    } else {
+      v.SetPoint(projection_.Unproject(R2Point(v.lng, v.lat)));
+    }
+    return v;
+  }
+
   void UnprojectPoint(const struct GeoArrowGeometryNode* node,
                       GeoArrowGeographyOutputBuilder* out) {
     internal::VisitNativeVertices(
         node, 0, node->size, [&](internal::GeoArrowVertex v) {
-          v.SetPoint(projection_.Unproject(R2Point(v.lng, v.lat)));
-          out->WriteCoord(v, node->dimensions);
+          out->WriteCoord(UnprojectVertex(v), node->dimensions);
           return true;
         });
   }
@@ -188,8 +199,7 @@ struct TessellateGeogExec {
 
     // Add the first point
     internal::VisitNativeVertices(node, 0, 1, [&](internal::GeoArrowVertex v) {
-      v.SetPoint(projection_.Unproject(R2Point(v.lng, v.lat)));
-      out->WriteCoord(v, node->dimensions);
+      out->WriteCoord(UnprojectVertex(v), node->dimensions);
       return true;
     });
 
@@ -201,9 +211,10 @@ struct TessellateGeogExec {
                                           R2Point(e.v1.lng, e.v1.lat),
                                           &points_);
           S2GEOGRAPHY_DCHECK(points_.size() >= 2);
-          for (size_t i = 1; i < points_.size(); ++i) {
+          for (size_t i = 1; i + 1 < points_.size(); ++i) {
             out->WriteCoord(e.Interpolate(points_[i]), node->dimensions);
           }
+          out->WriteCoord(UnprojectVertex(e.v1), node->dimensions);
           return true;
         });
   }
