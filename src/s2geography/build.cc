@@ -151,7 +151,7 @@ std::unique_ptr<Geography> s2_boolean_operation(
     S2BooleanOperation::OpType op_type, const GlobalOptions& options) {
   return s2_boolean_operation(
       geog1, geog2, op_type, options, options.point_layer_action,
-      options.polygon_layer_action, options.polygon_layer_action);
+      options.polyline_layer_action, options.polygon_layer_action);
 }
 
 std::unique_ptr<PolygonGeography> s2_unary_union(const PolygonGeography& geog,

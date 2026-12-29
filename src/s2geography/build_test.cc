@@ -113,6 +113,36 @@ TEST(Build, RebuildLayerActionPolygon) {
                Exception);
 }
 
+TEST(Build, BooleanOperationLayerActionPolyline) {
+  WKTReader reader;
+  auto line = reader.read_feature("LINESTRING (0 0, 0 1)");
+  ShapeIndexGeography line_index(*line);
+  ShapeIndexGeography empty_index;
+  GlobalOptions options;
+  options.point_layer_action = GlobalOptions::OUTPUT_ACTION_IGNORE;
+  options.polyline_layer_action = GlobalOptions::OUTPUT_ACTION_INCLUDE;
+  options.polygon_layer_action = GlobalOptions::OUTPUT_ACTION_IGNORE;
+
+  EXPECT_THAT(*s2_boolean_operation(line_index, empty_index,
+                                    S2BooleanOperation::OpType::UNION, options),
+              WktEquals6("LINESTRING (0 0, 0 1)"));
+  EXPECT_THAT(*s2_boolean_operation(empty_index, empty_index,
+                                    S2BooleanOperation::OpType::UNION, options),
+              WktEquals6("LINESTRING EMPTY"));
+
+  options.polyline_layer_action = GlobalOptions::OUTPUT_ACTION_IGNORE;
+  options.polygon_layer_action = GlobalOptions::OUTPUT_ACTION_INCLUDE;
+  EXPECT_THAT(*s2_boolean_operation(line_index, empty_index,
+                                    S2BooleanOperation::OpType::UNION, options),
+              WktEquals6("POLYGON EMPTY"));
+
+  options.polyline_layer_action = GlobalOptions::OUTPUT_ACTION_ERROR;
+  options.polygon_layer_action = GlobalOptions::OUTPUT_ACTION_IGNORE;
+  EXPECT_THROW(s2_boolean_operation(line_index, empty_index,
+                                    S2BooleanOperation::OpType::UNION, options),
+               Exception);
+}
+
 void TestUnaryUnionRoundtrip(const std::string& wkt_filter) {
   std::vector<std::string> test_wkt = TestWKT(wkt_filter);
   ASSERT_GE(test_wkt.size(), 0);
