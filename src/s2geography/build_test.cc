@@ -194,6 +194,57 @@ TEST(Build, SedonaUdfIntersection) {
       out_array.get(), {"POINT (0 0)", "POINT EMPTY", std::nullopt}));
 }
 
+TEST(Build, SedonaUdfIntersectionWithMeridianRing) {
+  const char* reported_a =
+      "POLYGON ((64.131567 -2.587092305, 64.131567 -2.588176721, "
+      "64.128636877 -2.587989856, 64.128293323 -2.586388608, "
+      "64.131567 -2.583792444, 64.131567 -2.586367204, "
+      "64.131567 -2.587092305))";
+  const char* reported_b =
+      "POLYGON ((64.131567 -2.590406765, 64.131567 -2.590437176, "
+      "64.131567 -2.584736347, 64.131567 -2.585607969, "
+      "64.131567 -2.586437394, 64.131567 -2.587168615, "
+      "64.131567 -2.590406765))";
+  const char* reported_c =
+      "POLYGON ((64.584479347 17.421177735, 64.58354 17.423959476, "
+      "64.58354 17.425830675, 64.584479347 17.421177735))";
+  const char* reported_d =
+      "POLYGON ((64.58354 17.422715445, 64.58354 17.422858613, "
+      "64.58354 17.42372051, 64.58354 17.426029445, 64.58354 17.426866125, "
+      "64.58354 17.427186255, 64.58354 17.427469925, 64.58354 17.422715445))";
+
+  // At longitude zero the input S2 points are exactly coplanar, independent
+  // of floating-point rounding in the longitude conversion.
+  const char* prime_a = "POLYGON ((0 1, 1 0, 0 2, 0 1))";
+  const char* prime_b = "POLYGON ((0 0, 0 3, 0 2.5, 0 1.5, 0 0))";
+
+  struct SedonaCScalarKernel kernel;
+  s2geography::sedona_udf::IntersectionKernel(&kernel);
+  struct SedonaCScalarKernelImpl impl;
+  ASSERT_NO_FATAL_FAILURE(TestInitKernel(
+      &kernel, &impl, {ARROW_TYPE_WKB, ARROW_TYPE_WKB}, ARROW_TYPE_WKB));
+
+  nanoarrow::UniqueArray out_array;
+  EXPECT_NO_FATAL_FAILURE(TestExecuteKernel(
+      &impl, {ARROW_TYPE_WKB, ARROW_TYPE_WKB},
+      {{reported_a, reported_b, reported_c, reported_d, prime_a, prime_b},
+       {reported_b, reported_a, reported_d, reported_c, prime_b, prime_a}},
+      {}, out_array.get()));
+  impl.release(&impl);
+  kernel.release(&kernel);
+
+  const char* reported_ab =
+      "LINESTRING (64.131567 -2.588177, 64.131567 -2.587169, "
+      "64.131567 -2.587092, 64.131567 -2.586437, 64.131567 -2.586367, "
+      "64.131567 -2.585608, 64.131567 -2.584736)";
+  const char* reported_cd =
+      "LINESTRING (64.58354 17.423959, 64.58354 17.425831)";
+  const char* prime_ab = "LINESTRING (0 1, 0 1.5, 0 2)";
+  ASSERT_NO_FATAL_FAILURE(TestResultGeography(
+      out_array.get(), {reported_ab, reported_ab, reported_cd, reported_cd,
+                        prime_ab, prime_ab}));
+}
+
 TEST(Build, SedonaUdfUnion) {
   struct SedonaCScalarKernel kernel;
   s2geography::sedona_udf::UnionKernel(&kernel);
@@ -381,6 +432,38 @@ TEST_P(IntersectionTest, SedonaUdf) {
 INSTANTIATE_TEST_SUITE_P(
     Build, IntersectionTest,
     ::testing::Values(
+        BinaryOpParam{"antimeridian", "POLYGON ((180 0, 180 3, 180 2, 180 0))",
+                      "LINESTRING (-180 1, -180 4)",
+                      "LINESTRING (180 1, 180 2, 180 3)"},
+        BinaryOpParam{"antimeridian_swapped", "LINESTRING (-180 1, -180 4)",
+                      "POLYGON ((180 0, 180 3, 180 2, 180 0))",
+                      "LINESTRING (180 1, 180 2, 180 3)"},
+        BinaryOpParam{"pole_endpoint", "POLYGON ((0 80, 0 86, 0 88, 0 80))",
+                      "LINESTRING (0 82, 134 90)",
+                      "LINESTRING (0 82, 0 86, 0 88)"},
+        BinaryOpParam{"pole_endpoint_swapped", "LINESTRING (0 82, 134 90)",
+                      "POLYGON ((0 80, 0 86, 0 88, 0 80))",
+                      "LINESTRING (0 82, 0 86, 0 88)"},
+        BinaryOpParam{"pole_first", "POLYGON ((134 90, 0 80, 0 88, 134 90))",
+                      "LINESTRING (-41 90, 0 82)",
+                      "LINESTRING (0 82, 0 88, 0 90)"},
+        BinaryOpParam{"pole_first_swapped", "LINESTRING (-41 90, 0 82)",
+                      "POLYGON ((134 90, 0 80, 0 88, 134 90))",
+                      "LINESTRING (0 90, 0 88, 0 82)"},
+        BinaryOpParam{"mixed_antimeridian",
+                      "POLYGON ((-180 0, 180 3, -180 2, -180 0))",
+                      "POINT (-180 1)", "POINT (180 1)"},
+        BinaryOpParam{"mixed_antimeridian_swapped", "POINT (-180 1)",
+                      "POLYGON ((-180 0, 180 3, -180 2, -180 0))",
+                      "POINT (180 1)"},
+
+        // A collapsed ring must not merge nearby points elsewhere.
+        BinaryOpParam{"meridian_unrelated_points",
+                      "GEOMETRYCOLLECTION (POINT (1 1), POINT (2 2), "
+                      "POLYGON ((0 0, 0 3, 0 2.5, 0 1.5, 0 0)))",
+                      "MULTIPOINT ((1.00000000000001 1), (2 2))",
+                      "POINT (2 2)"},
+
         // Null inputs
         BinaryOpParam{"null_a", std::nullopt, "POINT (0 0)", std::nullopt},
         BinaryOpParam{"null_b", "POINT (0 0)", std::nullopt, std::nullopt},
@@ -525,6 +608,10 @@ TEST_P(DifferenceTest, SedonaUdf) {
 INSTANTIATE_TEST_SUITE_P(
     Build, DifferenceTest,
     ::testing::Values(
+        BinaryOpParam{"distant_point_meridian_reverse", "POINT (100 40)",
+                      "POLYGON ((23 0, 23 3, 23 2, 23 0))", "POINT (100 40)"},
+        BinaryOpParam{"distant_point_meridian_forward", "POINT (100 40)",
+                      "POLYGON ((23 0, 23 2, 23 3, 23 0))", "POINT (100 40)"},
         // Null inputs
         BinaryOpParam{"null_a", std::nullopt, "POINT (0 0)", std::nullopt},
         BinaryOpParam{"null_b", "POINT (0 0)", std::nullopt, std::nullopt},

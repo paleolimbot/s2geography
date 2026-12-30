@@ -210,9 +210,8 @@ class GeoArrowLaxPolygonShape : public S2Shape {
   /// within each input POLYGON, where the first child ring is considered a
   /// shell and subsequent child rings are considered holes.
   ///
-  /// This does not modify the input geometry nodes nor does it force a copy
-  /// of the data (but may force a copy of the entire GeoArrowGeometryNode
-  /// array).
+  /// Collapsed meridian rings are copied and retraced in latitude order.
+  /// The input geometry is unchanged.
   void NormalizeOrientation();
 
   /// \brief Return the coordinate dimensions (e.g., XY, XYZ, XYM, or XYZM)
@@ -236,9 +235,8 @@ class GeoArrowLaxPolygonShape : public S2Shape {
   /// (e.g., does not drop ZM information or roundtrip lon/lat values to
   /// S2Point space).
   ///
-  /// Note that for polygons specifically, this will correctly refer to the
-  /// source edge but that the source edge may have been reoriented when
-  /// constructing the shape to ensure consistent winding order.
+  /// Edges follow the normalized ring when NormalizeOrientation() has
+  /// reversed a ring or rebuilt a collapsed meridian boundary.
   internal::GeoArrowEdge native_edge(int e) const;
 
   /// \brief Extract a native edge within a chain
@@ -261,12 +259,18 @@ class GeoArrowLaxPolygonShape : public S2Shape {
 
   /// \brief Return the extra memory used by this instance beyond size_of()
   size_t MemUsed() {
-    return num_edges_.capacity() * sizeof(int) +
+    size_t bytes = meridian_loops_.capacity() * sizeof(meridian_loops_[0]);
+    for (const auto& loop : meridian_loops_) {
+      bytes += loop.capacity() * sizeof(internal::GeoArrowVertex);
+    }
+    return bytes + num_edges_.capacity() * sizeof(int) +
            loops_.capacity() * sizeof(struct GeoArrowGeometryNode) +
            point_scratch_.capacity() * sizeof(struct GeoArrowGeometryNode);
   }
 
  private:
+  void NormalizeMeridianLoop(size_t i);
+  std::vector<std::vector<internal::GeoArrowVertex>> meridian_loops_;
   GeoArrowGeom geom_{};
   int num_loops_{};
   // Cumulative edge counts per loop: num_edges_[0] = 0,

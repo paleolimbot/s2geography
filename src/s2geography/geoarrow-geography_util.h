@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
+#include <optional>
 #include <vector>
 
 #include "s2geography/arrow_abi.h"
@@ -24,6 +25,13 @@ namespace internal {
 /// is not validated.
 static constexpr uint8_t kFlagS2GeographyIsHole =
     (static_cast<uint8_t>(1) << 7);
+
+// A common key for source longitudes that name the same meridian.
+inline double MeridianLongitude(double lng) {
+  if (lng > -180 && lng <= 180) return lng;
+  lng = std::remainder(lng, 360.0);
+  return lng == -180 ? 180 : lng;
+}
 
 /// Convert a longitude and latitude to an S2Point
 ///
@@ -496,6 +504,33 @@ class GeoArrowChain {
       return true;
     });
     return v;
+  }
+
+  /// \brief The meridian of a collapsed ring, if it has one.
+  /// A pole belongs to every meridian.
+  std::optional<double> RingMeridian() const {
+    if (size() < 4) return std::nullopt;
+
+    std::optional<double> longitude;
+    bool on_meridian =
+        internal::VisitLngLat(node, 0, size(), [&](double lng, double lat) {
+          if (!std::isfinite(lat)) return false;
+          if (std::abs(lat) == 90) return true;
+          double key = internal::MeridianLongitude(lng);
+          if (!longitude) longitude = key;
+          return key == *longitude;
+        });
+    if (!on_meridian) return std::nullopt;
+    if (longitude) return longitude;
+
+    // Pole vertices alone do not identify a meridian unless the source
+    // specifies the same longitude throughout.
+    double key = internal::MeridianLongitude(native_vertex(0).lng);
+    if (internal::VisitLngLat(node, 1, size() - 1, [&](double lng, double) {
+          return internal::MeridianLongitude(lng) == key;
+        }))
+      return key;
+    return std::nullopt;
   }
 
   /// \brief Copy a single pair of native vertices out of this sequence

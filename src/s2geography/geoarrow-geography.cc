@@ -284,6 +284,7 @@ void GeoArrowLaxPolygonShape::Clear() {
   num_edges_.clear();
   num_edges_.push_back(0);
   loops_.clear();
+  meridian_loops_.clear();
   dimensions_ = GEOARROW_DIMENSIONS_XY;
 }
 
@@ -338,8 +339,55 @@ void GeoArrowLaxPolygonShape::Init(struct GeoArrowGeometryView geom) {
   dimensions_ = geom.root->dimensions;
 }
 
+// Make a collapsed shell or hole an exactly retraced boundary in the S2
+// shape. Every segment then has a reversed sibling, at any input winding.
+void GeoArrowLaxPolygonShape::NormalizeMeridianLoop(size_t i) {
+  if (meridian_loops_.empty()) meridian_loops_.resize(loops_.size());
+  auto& vertices = meridian_loops_[i];
+  if (!vertices.empty()) return;
+
+  auto& node = loops_[i];
+  GeoArrowChain(&node).VisitNativeVertices(
+      [&](const internal::GeoArrowVertex& v) {
+        vertices.push_back(v);
+        return true;
+      });
+  std::stable_sort(vertices.begin(), vertices.end(),
+                   [](const auto& a, const auto& b) { return a.lat < b.lat; });
+  vertices.erase(
+      std::unique(vertices.begin(), vertices.end(),
+                  [](const auto& a, const auto& b) { return a.lat == b.lat; }),
+      vertices.end());
+  for (size_t n = vertices.size() - 1; n > 0; --n) {
+    vertices.push_back(vertices[n - 1]);
+  }
+  // Retain a closed WKB ring even for a single point or a two-vertex span.
+  while (vertices.size() < 4) vertices.push_back(vertices.front());
+
+  // GeoArrowVertex stores four doubles, including space for absent Z and M.
+  auto dimensions = node.dimensions;
+  GeoArrowBufferView coords{
+      reinterpret_cast<const uint8_t*>(vertices.data()),
+      static_cast<int64_t>(vertices.size() * sizeof(vertices[0]))};
+  GeoArrowGeometryNodeSetInterleaved(&node, GEOARROW_GEOMETRY_TYPE_LINESTRING,
+                                     GEOARROW_DIMENSIONS_XYZM, coords);
+  node.dimensions = dimensions;
+  node.flags &= ~GEOARROW_GEOMETRY_NODE_FLAG_SWAP_ENDIAN;
+}
+
 void GeoArrowLaxPolygonShape::NormalizeOrientation() {
-  for (auto& node : loops_) {
+  int64_t edge_count = 0;
+  for (size_t i = 0; i < loops_.size(); ++i) {
+    auto& node = loops_[i];
+    bool collapsed = GeoArrowChain(&node).RingMeridian().has_value();
+    if (collapsed) NormalizeMeridianLoop(i);
+    edge_count += node.size == 0 ? 0 : node.size - 1;
+    if (edge_count > std::numeric_limits<int>::max()) {
+      throw Exception("Normalized polygon has more than INT_MAX edges");
+    }
+    num_edges_[i + 1] = static_cast<int>(edge_count);
+    if (collapsed) continue;
+
     GeoArrowLoop loop(&node, &point_scratch_);
     // The sign of the curvature (turning angle) and the sign of the signed
     // area agree for any valid ring, and the curvature is ~3x cheaper to

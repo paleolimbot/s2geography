@@ -468,6 +468,16 @@ INSTANTIATE_TEST_SUITE_P(
         // Polygon x point
         ScalarScalarParam{"point_intersects_polygon", "POINT (0.25 0.25)",
                           "intersects", "POLYGON ((0 0, 2 0, 0 2, 0 0))", true},
+        ScalarScalarParam{
+            "distant_point_retraced_meridian",
+            "POLYGON ((23 21, 23 27, 23 0, 23 44, 23 10, 23 24, 23 5, 23 21))",
+            "intersects", "POINT (100 40)", false},
+        ScalarScalarParam{"distant_point_meridian_reverse",
+                          "POLYGON ((23 0, 23 3, 23 2, 23 0))", "intersects",
+                          "POINT (100 40)", false},
+        ScalarScalarParam{"distant_point_meridian_forward",
+                          "POLYGON ((23 0, 23 2, 23 3, 23 0))", "intersects",
+                          "POINT (100 40)", false},
         // Point definitely not in polygon (outside the covering)
         ScalarScalarParam{"polygon_not_intersects_distant_point",
                           "POLYGON ((0 0, 2 0, 0 2, 0 0))", "intersects",
