@@ -379,9 +379,13 @@ TEST(S2GeographyC, GeoArrowVersion) {
 
 TEST(S2GeographyC, OpenSSLVersion) {
   const char* version = S2GeogOpenSSLVersion();
+#if S2GEOGRAPHY_USE_OPENSSL
   ASSERT_NE(version, nullptr);
   EXPECT_GT(strlen(version), 0);
   EXPECT_NE(strchr(version, '.'), nullptr);
+#else
+  EXPECT_EQ(version, nullptr);
+#endif
 }
 
 TEST(S2GeographyC, S2GeometryVersion) {
